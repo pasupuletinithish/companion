@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Watch UI - Safety Mode</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        /* Simulate a small, watch-like screen */
+        body { 
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            height: 100vh;
+            margin: 0;
+            background-color: #2c3e50; /* Dark background for low power/discreet mode */
+            font-family: 'Inter', sans-serif;
+        }
+        .watch-screen {
+            width: 300px;
+            height: 300px;
+            border-radius: 50%; /* Circular watch face */
+            background-color: #1c2834;
+            display: flex;
+            flex-direction: column;
+            justify-content: space-around;
+            align-items: center;
+            padding: 20px;
+            color: white;
+            box-shadow: 0 0 30px rgba(0, 0, 0, 0.5);
+            text-align: center;
+        }
+        .status-text {
+            font-weight: 600;
+            font-size: 1.1rem;
+        }
+        .cancel-btn {
+            background-color: #e74c3c;
+            color: white;
+            border: none;
+            border-radius: 50px;
+            padding: 12px 20px;
+            font-size: 1rem;
+            font-weight: bold;
+            cursor: pointer;
+            transition: background-color 0.2s;
+        }
+        .cancel-btn:hover:not(:disabled) {
+            background-color: #c0392b;
+        }
+        /* CRITICAL SECURITY STYLE: Visually disable the button when alert is active */
+        .cancel-btn:disabled {
+            background-color: #34495e; 
+            cursor: default;
+            opacity: 0.5;
+        }
+    </style>
+</head>
+<body>
+
+    <div id="watch-ui" class="watch-screen">
+        <div id="status-icon" class="text-3xl mb-2">
+            ❤️
+        </div>
+        <div id="status-message" class="status-text text-gray-400">
+            Monitoring...
+        </div>
+        <div id="countdown-display" class="text-sm font-mono text-gray-500"></div>
+
+        <button id="cancel-button" class="cancel-btn" disabled onclick="cancelAlertFromWatch()">
+            I'M SAFE (CANCEL ALERT)
+        </button>
+        <p id="cancel-note" class="text-xs text-red-400 mt-2 hidden">Cancel only via Mobile App</p>
+    </div>
+
+    <script>
+        const ALERT_STORAGE_KEY = 'safety_alert_status';
+        let countdownInterval = null;
+
+        // --- Watch Interaction Function ---
+        function cancelAlertFromWatch() {
+            // Write a cancellation message to localStorage
+            const cancellationData = {
+                isActive: false,
+                cancelReason: "User manually tapped 'I'M SAFE' on device (during verification period).",
+                endTime: Date.now()
+            };
+            localStorage.setItem(ALERT_STORAGE_KEY, JSON.stringify(cancellationData));
+            window.dispatchEvent(new Event('storage')); // Force update on other tabs
+            
+            clearInterval(countdownInterval);
+            updateUI(cancellationData); // Update immediately on watch face
+        }
+
+        // --- UI Update Logic ---
+        function updateUI(data) {
+            const statusMessageEl = document.getElementById('status-message');
+            const countdownEl = document.getElementById('countdown-display');
+            const iconEl = document.getElementById('status-icon');
+            const cancelBtn = document.getElementById('cancel-button');
+            const cancelNote = document.getElementById('cancel-note');
+            
+            clearInterval(countdownInterval);
+            cancelNote.classList.add('hidden');
+
+            // --- CANCELED / IDLE STATE ---
+            if (!data || data.isActive === false) {
+                statusMessageEl.textContent = "Monitoring...";
+                countdownEl.textContent = "System is Idle";
+                iconEl.textContent = '❤️';
+                iconEl.className = 'text-green-500 text-3xl mb-2';
+                cancelBtn.disabled = true;
+                return;
+            }
+
+            // --- ACTIVE ALERT STATES ---
+            
+            if (data.statusMessage.includes("VERIFICATION_PENDING")) {
+                // YELLOW: Silent Restraint Countdown - ALLOW CANCELLATION
+                statusMessageEl.textContent = "VERIFICATION PENDING";
+                iconEl.textContent = '⚠️';
+                iconEl.className = 'text-yellow-500 text-3xl mb-2';
+                cancelBtn.style.backgroundColor = '#f39c12';
+                cancelBtn.disabled = false; // ENABLED during verification period
+
+                // Start 30-second countdown display
+                const startTime = data.startTime;
+                const autoEscalateTime = startTime + 30000;
+                
+                countdownInterval = setInterval(() => {
+                    const remaining = autoEscalateTime - Date.now();
+                    if (remaining > 0) {
+                        countdownEl.textContent = `ESCALATION IN: ${Math.ceil(remaining / 1000)}s`;
+                    } else {
+                         // The main simulator handles the escalation; we just stop the timer
+                         countdownEl.textContent = "ESCALATING NOW...";
+                         clearInterval(countdownInterval);
+                    }
+                }, 100);
+
+            } else if (data.alertType.includes("DISTRESS") || data.statusMessage.includes("IMMEDIATE ACTION")) {
+                // RED: Loud Distress or Escalated Silent Alert - DISABLE CANCELLATION
+                statusMessageEl.textContent = "CRITICAL ALERT SENT";
+                countdownEl.textContent = "EMERGENCY DISPATCH INITIATED";
+                iconEl.textContent = '🚨';
+                iconEl.className = 'text-red-600 text-3xl mb-2 animate-pulse';
+                cancelBtn.style.backgroundColor = '#e74c3c'; 
+                cancelBtn.disabled = true; // CRITICAL SECURITY STEP: DISABLE BUTTON
+                cancelNote.classList.remove('hidden'); // Show the warning note
+            }
+        }
+
+        // --- Start Monitoring Local Storage ---
+        function startMonitor() {
+            const data = JSON.parse(localStorage.getItem(ALERT_STORAGE_KEY));
+            updateUI(data);
+        }
+
+        // Listen for updates from the Simulator tab
+        window.addEventListener('storage', startMonitor);
+        
+        // Initial load and manual interval check 
+        window.onload = startMonitor;
+        setInterval(startMonitor, 100); // Check every 100ms for responsiveness
+    </script>
+</body>
+</html>
